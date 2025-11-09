@@ -50,5 +50,11 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<false/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Precisamos do Bluetooth para conectar a outros dispositivos</string>
+    <key>NSBluetoothPeripheralUsageDescription</key>
+    <string>Precisamos do Bluetooth para enviar dados a outros dispositivos</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Precisamos de localização para BLE</string>
 </dict>
 </plist>
