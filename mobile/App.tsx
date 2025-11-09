@@ -13,12 +13,23 @@ import {
 import { BleManager, Device } from 'react-native-ble-plx';
 import BleAdvertiser from 'react-native-ble-advertiser';
 import { request, PERMISSIONS, RESULTS } from 'react-native-permissions';
+import { NativeEventEmitter, NativeModules } from 'react-native';
 
 const bleManager = new BleManager();
 const SERVICE_UUID = '12345678-1234-1234-1234-1234567890ab';
+const eventEmitter = new NativeEventEmitter(NativeModules.BLEAdvertiser);
+
+export type BleDiscovery = {
+  deviceAddress: string;
+  deviceName: string | null;
+  txPower: number;
+  advFlags: number;
+  rssi: number;
+  serviceUuids: string[];
+};
 
 export default function App() {
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [devices, setDevices] = useState<BleDiscovery[]>([]);
   const [allowed, setAllowed] = useState<boolean>(false);
   const [scanning, setScanning] = useState<boolean>(false);
   const [broadcasting, setBroadcasting] = useState<boolean>(false);
@@ -44,15 +55,15 @@ export default function App() {
   const startAdvertising = async () => {
     if (!allowed) return Alert.alert('Erro', 'Permissões BLE não concedidas');
     try {
-      BleAdvertiser.setCompanyId(0x1234);
+      BleAdvertiser.setCompanyId(0x01);
       BleAdvertiser.broadcast(SERVICE_UUID, [0x01], {
         connectable: true,
-        includeDeviceName: false,
+        includeTxPowerLevel: true,
       })
         .then(s => {
           console.log('Advertising iniciado');
           setBroadcasting(true);
-          console.log('conectado com ' + s);
+          console.log('conectado ' + s);
         })
         .catch(err => console.log(err));
     } catch (e) {
@@ -63,9 +74,12 @@ export default function App() {
 
   const stopAdvertising = async () => {
     try {
-      BleAdvertiser.stopBroadcast();
-      console.log('Advertising parado');
-      setBroadcasting(false);
+      BleAdvertiser.stopBroadcast()
+        .then(success => {
+          console.log('Advertising finalizado', success);
+          setBroadcasting(false);
+        })
+        .catch(error => console.log('Erro ao finalizar advertising', error));
     } catch (e) {
       console.log('Erro ao parar advertising:', e);
     }
@@ -76,25 +90,24 @@ export default function App() {
 
     setDevices([]);
     try {
-      bleManager
-        .startDeviceScan(null, null, (error, device) => {
-          if (error) {
-            console.log('Erro no scan:', error);
-            return;
-          }
-          if (device && device.name) {
-            setDevices(prev =>
-              prev.find(d => d.id === device.id) ? prev : [...prev, device],
-            );
-          }
-        })
-        .then(() => {
+      BleAdvertiser.setCompanyId(0x01); // Your Company's Code
+      BleAdvertiser.scan([0x01], {}) // manufacturer data and options
+        .then(success => {
           setScanning(true);
-          console.log('Scan iniciado');
+          console.log('Scan Successful', success);
         })
-        .catch(err => {
-          console.log(err);
+        .catch(error => {
+          setScanning(false);
+          console.log('Scan Error', error);
         });
+
+      eventEmitter.addListener('onDeviceFound', (device: BleDiscovery) => {
+        console.log(device);
+        setDevices(prev => [
+          ...prev.filter(d => d.deviceAddress !== device.deviceAddress),
+          device,
+        ]);
+      });
     } catch (err) {
       console.error('Erro ao iniciar scan:', err);
       setScanning(false);
@@ -102,9 +115,15 @@ export default function App() {
   };
 
   const stopScan = () => {
-    bleManager.stopDeviceScan();
-    setScanning(false);
-    console.log('Scan parado');
+    BleAdvertiser.stopScan()
+      .then(success => {
+        setScanning(true);
+        console.log('Stop Scan Successful', success);
+      })
+      .catch(error => {
+        setScanning(false);
+        console.log('Stop Scan Error', error);
+      });
   };
 
   useEffect(() => {
@@ -118,8 +137,8 @@ export default function App() {
     };
   }, []);
 
-  const handleDevicePress = (device: Device) => {
-    Alert.alert('Dispositivo selecionado', device.name || 'Sem nome');
+  const handleDevicePress = (device: BleDiscovery) => {
+    Alert.alert('Dispositivo selecionado', device.deviceAddress || 'Sem nome');
   };
 
   return (
@@ -176,13 +195,15 @@ export default function App() {
           <Text style={styles.title}>Dispositivos encontrados:</Text>
           <FlatList
             data={devices}
-            keyExtractor={item => item.id}
+            keyExtractor={item => item.deviceAddress}
             renderItem={({ item }) => (
               <TouchableOpacity
                 style={styles.device}
                 onPress={() => handleDevicePress(item)}
               >
-                <Text>{item.name}</Text>
+                <Text>{`${item.deviceAddress} - ${
+                  item.deviceName || 'Sem nome'
+                }`}</Text>
               </TouchableOpacity>
             )}
           />
